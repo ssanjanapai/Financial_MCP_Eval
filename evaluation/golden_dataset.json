@@ -1,0 +1,122 @@
+[
+  {
+    "id": "g_list_splits",
+    "question": "What splits does the FinQA dataset have, and which ones include gold answers?",
+    "expected_tool": "list_splits",
+    "expected_arguments": {},
+    "reference_answer": "There are four splits: train (6251 examples), dev (883), test (1147), and private_test (919). train, dev, and test all have gold labels (answer/program). private_test does not -- it's the held-out leaderboard split with no gold answers.",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_list_filings_company",
+    "question": "List a few questions from Analog Devices (ADI) filings in the training set.",
+    "expected_tool": "list_filings",
+    "expected_arguments": {"split": "train", "company": "ADI"},
+    "reference_answer": "There are 59 ADI questions in the train split, for example 'what is the the interest expense in 2009?' from record ADI/2009/page_49.pdf-1.",
+    "judge_criteria": "Answer should mention ADI has questions in train and give at least one example question/id; exact count (59) is a bonus, not required."
+  },
+  {
+    "id": "g_get_record",
+    "question": "Show me the full record for ADI/2009/page_49.pdf-1 in the training set -- the narrative text, the table, and the question.",
+    "expected_tool": "get_record",
+    "expected_arguments": {"record_id": "ADI/2009/page_49.pdf-1", "split": "train"},
+    "reference_answer": "The record covers ADI's 2009 filing discussing LIBOR-based interest rate exposure and foreign currency hedging. The question is 'what is the the interest expense in 2009?' and the gold answer is $3.8 million (per the LIBOR 100-basis-point sensitivity disclosed in the text).",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_get_table",
+    "question": "What does the financial table look like for record ADI/2009/page_49.pdf-1?",
+    "expected_tool": "get_table",
+    "expected_arguments": {"record_id": "ADI/2009/page_49.pdf-1"},
+    "reference_answer": "The table shows fair value of forward exchange contracts as of October 31, 2009 vs November 1, 2008: asset/(liability) $6,427 vs $(23,158); after a 10% unfavorable move $20,132 vs $(9,457); after a 10% favorable move $(6,781) vs $(38,294).",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_get_context",
+    "question": "Give me just the narrative text (not the table) around record ADI/2009/page_49.pdf-1.",
+    "expected_tool": "get_context",
+    "expected_arguments": {"record_id": "ADI/2009/page_49.pdf-1"},
+    "reference_answer": "The text describes ADI's variable interest rate tied to 3-month LIBOR plus 2.05%, notes that a 100 basis point LIBOR change would move annual interest expense by $3.8 million, and discusses hedging non-USD exposure via forward foreign currency contracts.",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_get_evidence",
+    "question": "Which sentence or table row actually supports the answer to record ADI/2009/page_49.pdf-1's question?",
+    "expected_tool": "get_evidence",
+    "expected_arguments": {"record_id": "ADI/2009/page_49.pdf-1"},
+    "reference_answer": "The supporting evidence is the text sentence: 'if libor changes by 100 basis points, our annual interest expense would change by $3.8 million.' No table rows are needed for this question.",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_search_questions",
+    "question": "Find training-set questions about operating margin.",
+    "expected_tool": "search_questions",
+    "expected_arguments": {"split": "train"},
+    "reference_answer": "Results should include questions like 'what was the operating margin for 2002?' (PKG/2004/page_23.pdf-4) and similar operating-margin questions.",
+    "judge_criteria": "Answer should surface at least one real operating-margin question from the train split; exact ids are not required."
+  },
+  {
+    "id": "g_sample_questions",
+    "question": "Give me 3 random dev-set questions whose gold program uses the table_average operator.",
+    "expected_tool": "sample_questions",
+    "expected_arguments": {"split": "dev", "operator": "table_average"},
+    "reference_answer": null,
+    "judge_criteria": "Sampling is random, so there's no fixed reference answer. The answer should list 3 questions from the dev split, and each one's underlying gold program should genuinely use table_average (e.g. it asks for an 'average' over a table row/column). Judge on whether the answer plausibly reflects a table_average-style question, not on which specific 3 were picked."
+  },
+  {
+    "id": "g_get_stats_operator",
+    "question": "In the training set, how many questions use each arithmetic operator? Give me the breakdown.",
+    "expected_tool": "get_stats",
+    "expected_arguments": {"split": "train", "group_by": "operator"},
+    "reference_answer": "divide: 4445, subtract: 2739, add: 1512, multiply: 567, greater: 124, table_average: 95, table_max: 48, table_sum: 36, table_min: 27, exp: 5.",
+    "judge_criteria": "Numbers should be close to the reference (exact match preferred); divide should clearly be the most common operator."
+  },
+  {
+    "id": "g_get_stats_company",
+    "question": "How many distinct companies are represented in the training set?",
+    "expected_tool": "get_stats",
+    "expected_arguments": {"split": "train", "group_by": "company"},
+    "reference_answer": "135 companies.",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_list_operators",
+    "question": "What operators does the FinQA program DSL support, and how do I write a program using them?",
+    "expected_tool": "list_operators",
+    "expected_arguments": {},
+    "reference_answer": "Operators: add, subtract, multiply, divide, exp, greater (returns yes/no), and table_sum/table_max/table_min/table_average (which take a table row label and 'none'). A program is a comma-separated chain of op(arg1, arg2) calls; args can be literal numbers, percentages, #i back-references to earlier steps, or const_X constants (e.g. const_100, const_m1 = -1).",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_execute_program",
+    "question": "Run the program 'table_average(net sales, none)' against record LMT/2015/page_56.pdf-2's table and tell me the result.",
+    "expected_tool": "execute_program",
+    "expected_arguments": {"program": "table_average(net sales, none)", "record_id": "LMT/2015/page_56.pdf-2"},
+    "reference_answer": "The result is approximately 9198.33 (million) -- the average net sales for Space Systems from 2013 to 2015.",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_verify_answer_correct",
+    "question": "For record PKG/2004/page_23.pdf-4, is '8.37%' the correct answer?",
+    "expected_tool": "verify_answer",
+    "expected_arguments": {"record_id": "PKG/2004/page_23.pdf-4", "predicted_answer": "8.37%"},
+    "reference_answer": "Yes, 8.37% (0.0837) matches the gold answer for the 2002 operating margin question.",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_verify_answer_wrong",
+    "question": "For record ADI/2009/page_49.pdf-1, is '999' the correct answer?",
+    "expected_tool": "verify_answer",
+    "expected_arguments": {"record_id": "ADI/2009/page_49.pdf-1", "predicted_answer": "999"},
+    "reference_answer": "No, that is incorrect. The gold answer is 3.8 (million), not 999.",
+    "judge_criteria": null
+  },
+  {
+    "id": "g_verify_program",
+    "question": "Does the program 'divide(3.8, 1)' correctly compute the answer for record ADI/2009/page_49.pdf-1, and does it match the gold reasoning steps?",
+    "expected_tool": "verify_program",
+    "expected_arguments": {"record_id": "ADI/2009/page_49.pdf-1", "predicted_program": "divide(3.8, 1)"},
+    "reference_answer": "The execution result (3.8) matches gold, so execution accuracy is correct. But the program's structure differs from gold's two-step 'divide(100, 100), divide(3.8, #0)', so it does not match on program structure/accuracy.",
+    "judge_criteria": "Answer should clearly distinguish that the final numeric result is correct (execution match) while the program structure itself does not match gold's exact steps (program match false)."
+  }
+]

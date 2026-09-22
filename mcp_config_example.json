@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "finqa": {
+      "command": "/Users/sanjana_pai/Financial_mcok/.venv/bin/python",
+      "args": ["-m", "finqa_mcp.server"],
+      "cwd": "/Users/sanjana_pai/Financial_mcok"
+    }
+  }
+}
