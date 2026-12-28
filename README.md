@@ -1,19 +1,34 @@
 # FinQA MCP Tools + Evaluation Framework
 
-Personal-project tooling around [FinQA](https://github.com/czyssrs/FinQA) —
-"FinQA: A Dataset of Numerical Reasoning over Financial Data" (EMNLP 2021,
-[arXiv:2109.00122](https://arxiv.org/abs/2109.00122)), a dataset of
-financial-report excerpts (narrative text + a table) paired with questions
-that require executable numeric reasoning to answer. This repo does not
-include the original FinQA retriever/generator code — only the dataset
-itself plus new tooling built on top of it. (The upstream repo's own
-README is still recoverable here via `git show HEAD:README.md`, or see the
-[original repo](https://github.com/czyssrs/FinQA) directly.)
+An MCP server that lets an LLM agent browse, search and compute over real
+financial-report data, plus two evaluation frameworks: one scores predicted
+answers and programs, the other grades a live agent's tool use and answers.
+
+| Check | Result |
+|---|---|
+| Executor vs. gold answers (train + dev + test) | 8270 / 8281 (99.87%) |
+| Agent eval: correct tool and arguments | 15 / 15 |
+| Agent eval: correct tool on the first call | 14 / 15 |
+| Agent eval: correctness, groundedness, relevance (LLM judge) | 15 / 15 each |
+
+The first row validates the executor by running the dataset's own gold
+programs; it is not a model's score on FinQA. The agent rows come from one
+run of `gpt-4o` (judged by `gpt-4o-mini`) on a small hand-written set, saved
+in [golden_report.json](golden_report.json).
+
+**Credits.** The data in `dataset/` is
+[FinQA](https://github.com/czyssrs/FinQA) by Zhiyu Chen et al. ("FinQA: A
+Dataset of Numerical Reasoning over Financial Data", EMNLP 2021,
+[arXiv:2109.00122](https://arxiv.org/abs/2109.00122)): financial-report
+excerpts (text + a table) paired with questions that need numeric reasoning.
+This repo's git history starts from theirs; their retriever/generator code
+has been removed from the current tree. The MCP server, evaluation
+frameworks and tests are this project's own work.
 
 ## What's in this repo
 
 ```
-dataset/                    FinQA data (pulled from upstream, see below)
+dataset/                    FinQA data (from the upstream repo, unmodified)
   train.json / dev.json / test.json / private_test.json
 
 finqa_mcp/                  MCP server: 13 tools for browsing/reasoning over FinQA
@@ -28,7 +43,9 @@ evaluation/                 Two independent eval frameworks, see below
   agent_runner.py, tool_call_grading.py, judge.py,
   run_golden_eval.py                                      Agent tool-use eval harness
 
-requirements.txt            Python dependencies
+tests/                      pytest suite (no API key needed)
+golden_report.json          Saved report from the last agent-eval run
+requirements.txt            Python dependencies (requirements-dev.txt adds pytest)
 mcp_config_example.json     Example MCP client config (Claude Code/Desktop)
 .env                        OPENAI_API_KEY for the golden-eval harness (gitignored, you create this)
 ```
@@ -42,7 +59,7 @@ Two things you can do with it:
    live agent against the MCP tools and grade both its tool-use *and* its
    final answers (`evaluation/run_golden_eval.py`).
 
-All three share the same core (`finqa_mcp/executor.py`, `finqa_mcp/metrics.py`),
+Both share the same core (`finqa_mcp/executor.py`, `finqa_mcp/metrics.py`),
 so a `verify_program` call from an MCP client and a `run_eval.py` batch run
 always agree on what counts as correct.
 
@@ -55,60 +72,37 @@ SDK requires 3.10+; check what you have with `python3 --version`, and if
 it's older, install a newer Python — e.g. via [pyenv](https://github.com/pyenv/pyenv)
 or your OS package manager — before continuing).
 
-### 1. Get the dataset
-
-Only the `dataset/` folder is needed, not the FinQA repo's retriever/
-generator code, so pull it with git sparse-checkout instead of a full clone:
+### 1. Clone the repo
 
 ```bash
-mkdir Financial_mcok && cd Financial_mcok
-git init
-git remote add origin https://github.com/czyssrs/FinQA.git
-git config core.sparseCheckout true
-echo "dataset/*" > .git/info/sparse-checkout
-git pull --depth=1 origin main
+git clone --depth=1 https://github.com/ssanjanapai/Financial_MCP_Eval.git
+cd Financial_MCP_Eval
 ```
 
-This gives you `dataset/{train,dev,test,private_test}.json`.
+The dataset is included (about 109 MB).
 
-### 2. Add this project's code
-
-Everything under `finqa_mcp/`, `evaluation/`, plus `requirements.txt`,
-`mcp_config_example.json`, and this `README.md`, layered on top of that
-`dataset/` folder in the same directory.
-
-### 3. Create a virtualenv and install dependencies
+### 2. Create a virtualenv and install dependencies
 
 ```bash
 python3.11 -m venv .venv        # any Python 3.10+ works; 3.11 used here
 source .venv/bin/activate
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
-`requirements.txt` pulls in `mcp` (the MCP Python SDK) and `openai` (only
-needed for the golden agent-eval harness, see below).
+This installs `mcp` (the MCP Python SDK), `openai` (only needed for the
+golden agent-eval harness, see below) and `pytest`.
 
-### 4. Verify the install
+### 3. Verify the install
 
 ```bash
-python -c "
-from finqa_mcp.server import mcp
-import asyncio
-tools = asyncio.run(mcp.list_tools())
-print(len(tools), 'tools registered')
-"
+python -m pytest
 ```
 
-Should print `13 tools registered`. Then sanity-check the executor against
-the real dataset (should land at ~99.8%, see *Known dataset quirks* below):
+The tests check the executor, scoring and MCP tools, and run every gold
+program in train, dev and test against its gold answer. They make no API calls.
 
-```bash
-python evaluation/make_gold_predictions.py --split dev --out /tmp/gold_preds_dev.json
-python evaluation/run_eval.py --predictions /tmp/gold_preds_dev.json --split dev
-```
-
-### 5. (Optional) Set up OPENAI_API_KEY for the golden agent-eval harness
+### 4. (Optional) Set up OPENAI_API_KEY for the golden agent-eval harness
 
 Only needed for `evaluation/run_golden_eval.py` (see that section below).
 Create a `.env` file in the project root yourself (don't paste the key into
@@ -136,11 +130,12 @@ Run directly (stdio transport):
 python -m finqa_mcp.server
 ```
 
-To wire it into an MCP client, see `mcp_config_example.json`. For Claude
+To wire it into an MCP client, see `mcp_config_example.json` (replace
+`/path/to` with your own path). For Claude
 Code:
 
 ```bash
-claude mcp add finqa /path/to/Financial_mcok/.venv/bin/python -- -m finqa_mcp.server
+claude mcp add finqa /path/to/Financial_MCP_Eval/.venv/bin/python -- -m finqa_mcp.server
 ```
 
 (run from the project root so the module resolves, or set `cwd` explicitly
@@ -209,7 +204,7 @@ report includes overall execution/program accuracy plus breakdowns by DSL
 operator and by reasoning-chain length, and a capped list of failing
 examples for inspection.
 
-Sanity-check the harness itself (should score ~99.8%, see below):
+Sanity-check the harness itself (should score 99.77% on dev, see below):
 
 ```bash
 python evaluation/make_gold_predictions.py --split dev --out gold_preds.json
@@ -220,8 +215,8 @@ python evaluation/run_eval.py --predictions gold_preds.json --split dev
 
 ## Evaluation framework #2: golden dataset (live agent tool-use + answer quality)
 
-`evaluation/golden_dataset.json` is a hand-curated set of 15 questions —
-one per MCP tool — each mapping a natural-language question to:
+`evaluation/golden_dataset.json` is a hand-curated set of 15 questions,
+covering all 13 MCP tools, each mapping a natural-language question to:
 
 - `expected_tool` — which tool should be called
 - `expected_arguments` — the required argument values (only keys that
@@ -238,7 +233,7 @@ python evaluation/run_golden_eval.py --agent-model gpt-4o-mini --limit 5   # che
 python evaluation/run_golden_eval.py --out golden_report.json
 ```
 
-**Requires `OPENAI_API_KEY`** (see step 5 of *Reproduce from scratch*
+**Requires `OPENAI_API_KEY`** (see step 4 of *Reproduce from scratch*
 above). Each run makes real, billed API calls: a live OpenAI ↔ MCP
 tool-use conversation per question (agent model defaults to `gpt-4o`,
 overridable), plus one grading call per question to an LLM judge (defaults
@@ -284,6 +279,11 @@ groundedness, and relevance; 15/15 tool+arguments; 14/15 correct on the
 a reasonable extra step, not an error, which is why "first call" is
 tracked separately from "correct tool eventually called").
 
+Limitations: the set is small and most questions point clearly at one tool,
+so treat these scores as a smoke test, not a benchmark. The judge also sees
+only the first 2,000 characters of each tool output, which limits how well it
+can check groundedness on long records.
+
 ---
 
 ## Known dataset quirks (learned empirically, not in the FinQA docs)
@@ -301,16 +301,17 @@ tracked separately from "correct tool eventually called").
   executable DSL's `subtract`/`table_average`/`greater`). All operator-name
   tooling here (`get_stats`, `sample_questions`, `execute_program`) derives
   names from `program`, since that's what's actually executable.
-- **Executing every gold program reproduces `exe_ans` for 99.84%** of
-  train+dev+test (8268/8281). The remaining ~0.16% are dataset annotation
-  noise, mostly stacked tables with duplicate row labels across years (e.g.
-  a "fourth quarter" row appearing once under a 2014 sub-table and again
-  under 2013) where `exe_ans` was computed against a different row than the
-  one the row-label lookup naturally resolves to. Not a bug in the executor
-  — verified case by case against `gold_inds`.
+- **Executing every gold program reproduces `exe_ans` for 99.87%** of
+  train+dev+test (8270/8281). Of the 11 mismatches, 9 are very small values
+  that `exe_ans` stores rounded to 5 decimal places (e.g. `1e-05` for
+  `9.7e-06`), which puts them outside the 1.5% tolerance. The other 2 are
+  stacked tables with duplicate row labels (e.g. "fourth quarter" under both
+  2014 and 2013), where `exe_ans` used the second row and the row-label
+  lookup returns the first.
 - **`private_test.json` has no `qa.answer`/`qa.program`** — it's the
   held-out leaderboard split; only usable for generating predictions to
-  submit, not for local evaluation.
+  submit, not for local evaluation. `verify_answer`/`verify_program` return
+  `null` rather than a verdict for these records.
 
 ---
 
@@ -320,3 +321,9 @@ Never paste API keys directly into a chat/terminal session that gets
 logged — use a local `.env` file (gitignored here) instead. If a key ever
 does get echoed into a terminal/tool output by mistake, treat it as
 compromised and rotate it immediately.
+
+---
+
+## License
+
+MIT, see [LICENSE](LICENSE). FinQA is copyright (c) 2021 Zhiyu Chen.
