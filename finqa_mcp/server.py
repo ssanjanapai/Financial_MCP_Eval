@@ -250,11 +250,13 @@ def verify_answer(
     Compares against qa['exe_ans'] (the authoritative executed gold value --
     qa['answer'] is a separate free-text annotation that is occasionally
     blank or slightly inconsistent) using a relative numeric tolerance, or
-    exact case-insensitive text match for non-numeric answers like yes/no."""
+    exact case-insensitive text match for non-numeric answers like yes/no.
+    match is null when the record has no gold label (private_test)."""
     found_split, record = _record_or_error(record_id, split)
     qa = record.get("qa", {}) or {}
     gold = qa.get("exe_ans", qa.get("answer"))
-    match = values_match(predicted_answer, gold, tolerance=tolerance)
+    # None (not False) when there is no gold label to compare with, e.g. private_test
+    match = values_match(predicted_answer, gold, tolerance=tolerance) if gold is not None else None
     return {
         "split": found_split,
         "id": record_id,
@@ -279,7 +281,8 @@ def verify_program(
     exe_ans -- and (b) program accuracy -- does the operator sequence match
     the gold program structurally (argument order-insensitive for
     commutative ops: add/multiply). Returns both the candidate's execution
-    trace and the gold program's for comparison."""
+    result and the gold program for comparison. The match fields are null
+    when the record has no gold label (private_test)."""
     found_split, record = _record_or_error(record_id, split)
     qa = record.get("qa", {}) or {}
     gold_program = qa.get("program", "")
@@ -294,10 +297,13 @@ def verify_program(
         pred_error = str(e)
         pred_final = None
 
-    execution_match = (
-        pred_error is None and values_match(pred_final, gold_exe_ans, tolerance=tolerance)
-    )
-    prog_match = program_match(predicted_program, gold_program)
+    # None (not False) when there is no gold label to compare with, e.g. private_test
+    execution_match = None
+    if gold_exe_ans is not None:
+        execution_match = pred_error is None and values_match(
+            pred_final, gold_exe_ans, tolerance=tolerance
+        )
+    prog_match = program_match(predicted_program, gold_program) if gold_program else None
 
     return {
         "split": found_split,
