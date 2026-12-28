@@ -24,6 +24,7 @@ Ground truth notes (verified empirically against train/dev/test):
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -34,6 +35,15 @@ ALL_OPS = BINARY_OPS | TABLE_OPS
 
 _STEP_RE = re.compile(r"\A([a-z_]+)\((.*)\)\Z")
 _NUMBER_RE = re.compile(r"-?(?:\d+\.\d*|\.\d+|\d+)")
+_REFERENCE_RE = re.compile(r"#\d+")
+# A whole string that is just one number: optional sign and '$', optional
+# thousands separators, optional exponent, optional '%'.
+_NUMERIC_TEXT_RE = re.compile(
+    r"([+-]?)\s*\$?\s*([+-]?)\s*"
+    r"((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)"
+    r"(e[+-]?\d+)?\s*(%?)",
+    re.IGNORECASE,
+)
 
 
 class ProgramError(ValueError):
@@ -156,6 +166,33 @@ def parse_cell_number(cell: str) -> float | None:
     return value
 
 
+def parse_numeric_text(value: Any) -> float | None:
+    """Convert a value that is entirely one number to a float, else None.
+
+    Accepts real numbers and strings like '3.8', '$3.8', '-$1,234', '2e-05'
+    and '8.37%' (-> 0.0837). Unlike parse_cell_number, surrounding text is
+    rejected ('3.8 million' -> None) so that prose is never half-parsed.
+    """
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
+    else:
+        m = _NUMERIC_TEXT_RE.fullmatch(str(value).strip())
+        if not m:
+            return None
+        sign_before, sign_after, digits, exponent, percent = m.groups()
+        if sign_before and sign_after:
+            return None
+        number = float(digits.replace(",", "") + (exponent or ""))
+        if "-" in (sign_before, sign_after):
+            number = -number
+        if percent:
+            number /= 100.0
+    return number if math.isfinite(number) else None
+
+
 def _resolve_const(token: str) -> float:
     body = token[len("const_"):]
     negative = body.startswith("m")
@@ -186,6 +223,8 @@ def _find_table_row(table: list[list[str]], label: str) -> list[str] | None:
 
 def _resolve_binary_arg(token: str, results: list[Any]) -> float:
     if token.startswith("#"):
+        if not _REFERENCE_RE.fullmatch(token):
+            raise ProgramError(f"invalid step reference {token!r}; expected '#0', '#1', ...")
         idx = int(token[1:])
         if idx >= len(results):
             raise ProgramError(f"reference '{token}' out of range (have {len(results)} prior results)")
@@ -195,7 +234,9 @@ def _resolve_binary_arg(token: str, results: list[Any]) -> float:
         return val
     if token.startswith("const_"):
         return _resolve_const(token)
-    num = parse_cell_number(token)
+    num = parse_numeric_text(token)
+    if num is None:
+        num = parse_cell_number(token)
     if num is None:
         raise ProgramError(f"cannot resolve argument {token!r} to a number")
     return num
@@ -245,9 +286,18 @@ def execute(program: str, table: list[list[str]] | None = None) -> ExecutionResu
                     raise ProgramError("division by zero")
                 step.result = a / b
             elif op == "exp":
-                step.result = a ** b
+                try:
+                    step.result = a ** b
+                except (OverflowError, ZeroDivisionError) as e:
+                    raise ProgramError(f"cannot compute exp({a}, {b}): {e}") from e
             elif op == "greater":
                 step.result = "yes" if a > b else "no"
+
+        # e.g. a negative base with a fractional exponent gives a complex number
+        if not isinstance(step.result, str) and (
+            isinstance(step.result, complex) or not math.isfinite(step.result)
+        ):
+            raise ProgramError(f"operator '{op}' did not produce a finite real number")
 
         results.append(step.result)
         steps.append(step)
@@ -259,24 +309,18 @@ def values_match(predicted: Any, gold: Any, tolerance: float = 0.01) -> bool:
     """Compare a predicted value to gold, numeric-aware with a relative tolerance.
 
     - "yes"/"no" (and other strings) are compared case-insensitively as text.
-    - Numbers (or numeric strings) are compared with relative tolerance,
+    - Numbers (or numeric strings, including '$3.8' and '1,234') are compared with relative tolerance,
       falling back to absolute tolerance near zero.
     """
     if predicted is None or gold is None:
         return predicted == gold
 
-    gold_num = gold if isinstance(gold, (int, float)) else parse_cell_number(str(gold))
-    pred_num = predicted if isinstance(predicted, (int, float)) else parse_cell_number(str(predicted))
-
-    # If either side isn't numeric, fall back to normalized text comparison
-    # (handles "yes"/"no" answers and non-numeric gold values).
-    _numeric_text_re = r"\s*-?(?:\d+\.\d*|\.\d+|\d+)\s*%?\s*"
-    gold_is_numeric_text = gold_num is not None and re.fullmatch(_numeric_text_re, str(gold))
-    pred_is_numeric_text = pred_num is not None and re.fullmatch(_numeric_text_re, str(predicted))
-
-    if gold_is_numeric_text and pred_is_numeric_text:
+    gold_num = parse_numeric_text(gold)
+    pred_num = parse_numeric_text(predicted)
+    if gold_num is not None and pred_num is not None:
         if gold_num == 0:
-            return abs(pred_num - gold_num) <= tolerance
+            return abs(pred_num) <= tolerance
         return abs(pred_num - gold_num) <= tolerance * max(abs(gold_num), abs(pred_num))
 
+    # Either side isn't numeric ("yes"/"no" answers, free text).
     return str(predicted).strip().lower() == str(gold).strip().lower()
