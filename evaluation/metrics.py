@@ -49,7 +49,7 @@ class EvalReport:
         print(f"  Gold examples:        {self.n_gold}")
         print(f"  Predictions provided: {self.n_predicted} ({self.n_missing} missing)")
         print(f"  Execution accuracy:   {self.execution_accuracy:.2%}  "
-              f"({self.n_execution_correct}/{self.n_predicted})")
+              f"({self.n_execution_correct}/{self.n_gold})")
         if self.program_accuracy is not None:
             print(f"  Program accuracy:     {self.program_accuracy:.2%}  "
                   f"({self.n_program_correct}/{self.n_program_evaluated})")
